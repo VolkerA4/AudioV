@@ -25,9 +25,6 @@ widget. With added functionality and more efficient space use.
 
 ## Install
 
-Audio V isn't in the Microsoft Store. It's installed from a package signed with a self-made
-certificate:
-
 1. Build the package (see [Packaging](#packaging)), or get a built `AudioV_<version>_x64.zip`.
 2. Extract the zip and double-click `Install.cmd`. Accept the administrator prompt.
    The installer adds `AudioV.cer` to the PC's Trusted People certificate store so Windows
