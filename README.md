@@ -1,6 +1,6 @@
 # Audio V
 
-An Xbox Game Bar widget for Windows audio. Styled to match Game Bar's built-in Audio
+A widget for Xbox Game Bar. Styled to match the built-in Audio
 widget. With added functionality and more efficient space use.
 
 <img src="docs/screenshot.png" alt="Audio V widget in Xbox Game Bar" width="280">
