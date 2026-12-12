@@ -69,7 +69,7 @@ current build passes, with only a DPI-awareness warning.
 
 ## How it works
 
-UWP apps can't use the Windows Core Audio APIs, so Audio V has two parts:
+Audio V has two parts:
 
 - **The widget** (`AudioWidget.xaml`, `MixerRow.xaml`, `Styles.xaml`), a UWP app registered with
   Game Bar through the `microsoft.gameBarUIExtension` extension in `Package.appxmanifest`.
@@ -82,8 +82,7 @@ volumes, apps and devices; the helper subscribes to Windows audio notifications
 (`AudioWatcher.cs`) and pings the widget when anything changes, with a slow poll as a safety net.
 If the helper dies or hangs, the bridge starts a fresh one and retries.
 
-Switching the default device uses `IPolicyConfig`, an undocumented but long-stable Windows
-interface that other audio tools also use.
+Switching the default device uses `IPolicyConfig`
 
 ## Project history
 
