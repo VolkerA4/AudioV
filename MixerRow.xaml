@@ -1,0 +1,84 @@
+<UserControl
+    x:Class="XboxGameBarProject.MixerRow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid Margin="0,8,0,0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- App tile: click to mute / unmute this app. The badge on its bottom-right corner shows the state. -->
+            <Grid Grid.Column="0">
+            <Button x:Name="IconButton" Width="40" Height="40" Padding="0"
+                    CornerRadius="6" BorderThickness="1"
+                    Background="{ThemeResource AudioTileFill}" BorderBrush="{ThemeResource AudioTileBorder}"
+                    Click="IconButton_Click" ToolTipService.ToolTip="Mute / unmute this app">
+                <Grid>
+                    <Image x:Name="AppImage" Width="24" Height="24" Visibility="Collapsed"/>
+                    <!-- Generic speaker-box for apps without an icon (e.g. System Sounds). -->
+                    <Grid x:Name="FallbackIcon" Width="18" Height="24">
+                        <Rectangle RadiusX="3" RadiusY="3" StrokeThickness="1.5"
+                                   Stroke="{ThemeResource SystemControlForegroundBaseHighBrush}"/>
+                        <Ellipse Width="5" Height="5" Margin="0,4,0,0" VerticalAlignment="Top" HorizontalAlignment="Center"
+                                 Fill="{ThemeResource SystemControlForegroundBaseHighBrush}"/>
+                        <Ellipse Width="10" Height="10" Margin="0,0,0,3" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                                 StrokeThickness="1.5" Stroke="{ThemeResource SystemControlForegroundBaseHighBrush}"/>
+                    </Grid>
+                </Grid>
+            </Button>
+            <!-- Sits on the tile's corner (hanging slightly past it); clicks go through to the tile button. -->
+            <Border Width="16" Height="14" CornerRadius="3" Background="#CC000000" IsHitTestVisible="False"
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3">
+                <FontIcon x:Name="BadgeIcon" FontFamily="Segoe MDL2 Assets" Glyph="&#xE767;"
+                          FontSize="10" Foreground="White"/>
+            </Border>
+            </Grid>
+
+            <TextBlock x:Name="NameText" Grid.Column="1" FontSize="14" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis"/>
+
+            <!-- Move this app to the top / bottom of the list. -->
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="UpButton" Width="28" Height="32" Padding="0" CornerRadius="6"
+                        Background="Transparent" BorderThickness="0"
+                        Click="UpButton_Click" ToolTipService.ToolTip="Move up (select again to reset)">
+                    <Grid>
+                        <FontIcon x:Name="UpIcon" FontFamily="Segoe MDL2 Assets" Glyph="&#xE74A;" FontSize="14"/>
+                        <FontIcon x:Name="UpActiveIcon" FontFamily="Segoe MDL2 Assets" Glyph="&#xE74A;" FontSize="14"
+                                  Foreground="{ThemeResource AudioSliderFill}" Visibility="Collapsed"/>
+                    </Grid>
+                </Button>
+                <Button x:Name="DownButton" Width="28" Height="32" Padding="0" CornerRadius="6"
+                        Background="Transparent" BorderThickness="0"
+                        Click="DownButton_Click" ToolTipService.ToolTip="Move down (select again to reset)">
+                    <Grid>
+                        <FontIcon x:Name="DownIcon" FontFamily="Segoe MDL2 Assets" Glyph="&#xE74B;" FontSize="14"/>
+                        <FontIcon x:Name="DownActiveIcon" FontFamily="Segoe MDL2 Assets" Glyph="&#xE74B;" FontSize="14"
+                                  Foreground="{ThemeResource AudioSliderFill}" Visibility="Collapsed"/>
+                    </Grid>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!-- Hover is tracked on the host so the thumb still appears when the slider is disabled (muted). -->
+        <Grid Grid.Row="1" Background="Transparent"
+              PointerEntered="Host_PointerEntered" PointerExited="Host_PointerExited"
+              PointerPressed="Host_PointerPressed">
+            <Slider x:Name="VolumeSlider" Style="{StaticResource AudioSliderStyle}"
+                    Minimum="0" Maximum="100" StepFrequency="1"
+                    ValueChanged="VolumeSlider_ValueChanged"
+                    GotFocus="VolumeSlider_FocusChanged" LostFocus="VolumeSlider_FocusChanged">
+                <Slider.Tag><x:Double>0</x:Double></Slider.Tag>
+            </Slider>
+        </Grid>
+    </Grid>
+</UserControl>

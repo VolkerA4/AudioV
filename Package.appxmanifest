@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap mp uap3 desktop rescap">
+
+  <Identity Name="XboxGameBarProject.AudioV" Publisher="CN=runni" Version="1.0.0.0" />
+  <mp:PhoneIdentity PhoneProductId="6b1d5c0e-3a44-4c58-9b2e-7f0a9d3e1a21" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
+
+  <Properties>
+    <DisplayName>Audio V</DisplayName>
+    <PublisherDisplayName>runni</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="x-generate" />
+  </Resources>
+
+  <Applications>
+    <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="XboxGameBarProject.App">
+      <uap:VisualElements
+        DisplayName="Audio V"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png"
+        Description="Speaker and microphone volume controls"
+        BackgroundColor="transparent">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" />
+      </uap:VisualElements>
+
+      <Extensions>
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="ms-gamebarwidget" />
+        </uap:Extension>
+
+        <!-- In-process AppService the full-trust helper connects to. -->
+        <uap:Extension Category="windows.appService">
+          <uap3:AppService Name="AudioVService" />
+        </uap:Extension>
+
+        <!-- Full-trust helper that does the Core Audio calls UWP can't make. -->
+        <desktop:Extension Category="windows.fullTrustProcess" Executable="AudioVHelper\AudioVHelper.exe">
+          <desktop:FullTrustProcess>
+            <desktop:ParameterGroup GroupId="Audio" Parameters="" />
+          </desktop:FullTrustProcess>
+        </desktop:Extension>
+
+        <uap3:Extension Category="windows.appExtension">
+          <uap3:AppExtension Name="microsoft.gameBarUIExtension"
+                             Id="AudioV"
+                             DisplayName="Audio V"
+                             Description="Speaker and microphone volume controls"
+                             PublicFolder="GameBar">
+            <uap3:Properties>
+              <GameBarWidget Type="Standard">
+                <HomeMenuVisible>true</HomeMenuVisible>
+                <PinningSupported>true</PinningSupported>
+                <Window>
+                  <Size>
+                    <Height>560</Height>
+                    <Width>316</Width>
+                    <MinHeight>300</MinHeight>
+                    <MinWidth>316</MinWidth>
+                    <MaxHeight>900</MaxHeight>
+                    <MaxWidth>800</MaxWidth>
+                  </Size>
+                  <ResizeSupported>
+                    <Horizontal>true</Horizontal>
+                    <Vertical>true</Vertical>
+                  </ResizeSupported>
+                </Window>
+              </GameBarWidget>
+            </uap3:Properties>
+          </uap3:AppExtension>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

@@ -1,0 +1,19 @@
+# Build output
+bin/
+obj/
+AppPackages/
+BundleArtifacts/
+AudioVHelper/obj/
+AudioVHelper/bin/
+AudioVHelper/out/
+dist/
+
+# Signing secrets: never commit the private key or its password
+signing/*.pfx
+signing/password.txt
+
+# IDE / user files
+.vs/
+.idea/
+*.user
+*.suo
