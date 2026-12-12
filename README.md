@@ -1,8 +1,7 @@
 # Audio V
 
-An Xbox Game Bar widget for Windows audio. It puts speaker and microphone volume, device
-switching and a per-app volume mixer in one place, styled to match Game Bar's built-in Audio
-widget.
+An Xbox Game Bar widget for Windows audio. Styled to match Game Bar's built-in Audio
+widget. With added functionality and more efficient space use.
 
 <img src="docs/screenshot.png" alt="Audio V widget in Xbox Game Bar" width="280">
 
