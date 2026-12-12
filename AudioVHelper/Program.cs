@@ -132,25 +132,7 @@ namespace AudioVHelper
                     if (png != null) response["icon"] = png;
                     break;
                 case "listSessions":
-                    ok = AudioSessions.TryList(out var groups, out error);
-                    if (ok)
-                    {
-                        var keys = new string[groups.Count];
-                        var names = new string[groups.Count];
-                        var volumes = new float[groups.Count];
-                        var muted = new bool[groups.Count];
-                        for (int i = 0; i < groups.Count; i++)
-                        {
-                            keys[i] = groups[i].Key;
-                            names[i] = groups[i].Name;
-                            volumes[i] = groups[i].Volume;
-                            muted[i] = groups[i].Muted;
-                        }
-                        response["keys"] = keys;
-                        response["names"] = names;
-                        response["volumes"] = volumes;
-                        response["muted"] = muted;
-                    }
+                    ok = WriteSessions(response, "", out error);
                     break;
             }
 
@@ -170,26 +152,86 @@ namespace AudioVHelper
             }
 
             // Both ops answer with the current device list so the widget can redraw straight away.
-            if (AudioDevices.TryList(isMic, out var devices, out string defaultId, out error))
-            {
-                var ids = new string[devices.Count];
-                var names = new string[devices.Count];
-                for (int i = 0; i < devices.Count; i++)
-                {
-                    ids[i] = devices[i].Id;
-                    names[i] = devices[i].Name;
-                }
-                response["ok"] = true;
-                response["ids"] = ids;
-                response["names"] = names;
-                response["defaultId"] = defaultId ?? string.Empty;
-            }
-            else
-            {
-                response["ok"] = false;
-                response["error"] = error;
-            }
+            bool ok = WriteDevices(response, "", isMic, out error);
+            response["ok"] = ok;
+            if (!ok) response["error"] = error;
             return response;
+        }
+
+        // ---- Snapshot: everything one poll needs, in a single round trip ----
+        // Fields are prefixed per part ("spk.", "mic.", "apps.", "out.", "in.") and each part carries its
+        // own ok/error, so one failing part doesn't hide the others.
+
+        private static ValueSet HandleSnapshot(ValueSet request, ValueSet response)
+        {
+            WriteEndpoint(response, "spk.", AudioEndpoint.Speakers);
+            WriteEndpoint(response, "mic.", AudioEndpoint.Microphone);
+            WritePart(response, "apps.", WriteSessions(response, "apps.", out string error), error);
+
+            bool devices = request.ContainsKey("value") && Convert.ToBoolean(request["value"]);
+            if (devices)
+            {
+                WritePart(response, "out.", WriteDevices(response, "out.", false, out error), error);
+                WritePart(response, "in.", WriteDevices(response, "in.", true, out error), error);
+            }
+            response["ok"] = true;
+            return response;
+        }
+
+        private static void WritePart(ValueSet response, string prefix, bool ok, string error)
+        {
+            response[prefix + "ok"] = ok;
+            if (!ok) response[prefix + "error"] = error ?? "Audio error";
+        }
+
+        private static void WriteEndpoint(ValueSet response, string prefix, AudioEndpoint endpoint)
+        {
+            bool ok = endpoint.TryGet(out float volume, out bool muted, out string error);
+            WritePart(response, prefix, ok, error);
+            if (ok)
+            {
+                response[prefix + "volume"] = volume;
+                response[prefix + "muted"] = muted;
+            }
+        }
+
+        private static bool WriteSessions(ValueSet response, string prefix, out string error)
+        {
+            if (!AudioSessions.TryList(out var groups, out error)) return false;
+
+            var keys = new string[groups.Count];
+            var names = new string[groups.Count];
+            var volumes = new float[groups.Count];
+            var muted = new bool[groups.Count];
+            for (int i = 0; i < groups.Count; i++)
+            {
+                keys[i] = groups[i].Key;
+                names[i] = groups[i].Name;
+                volumes[i] = groups[i].Volume;
+                muted[i] = groups[i].Muted;
+            }
+            response[prefix + "keys"] = keys;
+            response[prefix + "names"] = names;
+            response[prefix + "volumes"] = volumes;
+            response[prefix + "muted"] = muted;
+            return true;
+        }
+
+        private static bool WriteDevices(ValueSet response, string prefix, bool isMic, out string error)
+        {
+            if (!AudioDevices.TryList(isMic, out var devices, out string defaultId, out error)) return false;
+
+            var ids = new string[devices.Count];
+            var names = new string[devices.Count];
+            for (int i = 0; i < devices.Count; i++)
+            {
+                ids[i] = devices[i].Id;
+                names[i] = devices[i].Name;
+            }
+            response[prefix + "ids"] = ids;
+            response[prefix + "names"] = names;
+            response[prefix + "defaultId"] = defaultId ?? string.Empty;
+            return true;
         }
 
         private static ValueSet Handle(ValueSet request)
@@ -199,6 +241,10 @@ namespace AudioVHelper
             var endpoint = isMic ? AudioEndpoint.Microphone : AudioEndpoint.Speakers;
             string op = request["op"] as string;
 
+            if (op == "snapshot")
+            {
+                return HandleSnapshot(request, response);
+            }
             if (op == "listDevices" || op == "setDefault")
             {
                 return HandleDevices(op, isMic, request, response);
@@ -219,7 +265,7 @@ namespace AudioVHelper
             }
 
             // Every request answers with the resulting state so the widget stays in sync.
-            if (endpoint.TryGet(out float volume, out bool muted))
+            if (endpoint.TryGet(out float volume, out bool muted, out string error))
             {
                 response["ok"] = true;
                 response["volume"] = volume;
@@ -228,7 +274,7 @@ namespace AudioVHelper
             else
             {
                 response["ok"] = false;
-                response["error"] = endpoint.LastError ?? "Unknown audio error";
+                response["error"] = error ?? "Unknown audio error";
             }
             return response;
         }

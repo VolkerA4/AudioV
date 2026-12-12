@@ -20,15 +20,13 @@ namespace XboxGameBarProject
             this.flow = flow;
         }
 
-        public string LastError { get; private set; }
-
-        public bool TryGet(out float volume, out bool muted)
+        public bool TryGet(out float volume, out bool muted, out string error)
         {
             volume = 0;
             muted = false;
             float v = 0;
             bool m = false;
-            if (!Run(ep => { ep.GetMasterVolumeLevelScalar(out v); ep.GetMute(out m); }))
+            if (!Run(ep => { ep.GetMasterVolumeLevelScalar(out v); ep.GetMute(out m); }, out error))
             {
                 return false;
             }
@@ -40,18 +38,20 @@ namespace XboxGameBarProject
         public bool TrySetVolume(float volume)
         {
             var ctx = Guid.Empty;
-            return Run(ep => ep.SetMasterVolumeLevelScalar(Math.Max(0f, Math.Min(1f, volume)), ref ctx));
+            return Run(ep => ep.SetMasterVolumeLevelScalar(Math.Max(0f, Math.Min(1f, volume)), ref ctx), out _);
         }
 
         public bool TrySetMute(bool mute)
         {
             var ctx = Guid.Empty;
-            return Run(ep => ep.SetMute(mute, ref ctx));
+            return Run(ep => ep.SetMute(mute, ref ctx), out _);
         }
 
         // Opens the current default device each call so default-device changes are picked up.
-        private bool Run(Action<IAudioEndpointVolume> action)
+        // The error is returned rather than stored, because requests can run at the same time.
+        private bool Run(Action<IAudioEndpointVolume> action, out string error)
         {
+            error = null;
             object enumeratorObj = null;
             IMMDevice device = null;
             object endpointObj = null;
@@ -63,12 +63,11 @@ namespace XboxGameBarProject
                 var iid = typeof(IAudioEndpointVolume).GUID;
                 device.Activate(ref iid, CoreAudio.ClsctxAll, IntPtr.Zero, out endpointObj);
                 action((IAudioEndpointVolume)endpointObj);
-                LastError = null;
                 return true;
             }
             catch (Exception ex)
             {
-                LastError = ex.GetType().Name + ": " + ex.Message;
+                error = ex.GetType().Name + ": " + ex.Message;
                 return false;
             }
             finally

@@ -25,8 +25,8 @@ namespace XboxGameBarProject
         private readonly Dictionary<AudioDevice, float> pendingVolume = new Dictionary<AudioDevice, float>();
         private readonly HashSet<AudioDevice> sendingVolume = new HashSet<AudioDevice>();
         private const int PollIntervalMs = 500; // how often slider values are refreshed from the system
-        private const int DevicePollEvery = 4;  // device lists change rarely: check every ~2s
-        private const int MixerPollEvery = 1;   // app list and volumes: every tick (~0.5s)
+        private const int DevicePollEvery = 4;  // device lists change rarely: include them every ~2s
+        private const int MaxIconAttempts = 3;  // an app whose icon can't be read falls back to the speaker tile
         // Apps moved up / down, in the order they were moved. Everything else (including new apps) sits in between.
         private const string TopSetting = "MixerMovedUp";
         private const string BottomSetting = "MixerMovedDown";
@@ -34,7 +34,8 @@ namespace XboxGameBarProject
         private readonly Dictionary<string, MixerRow> mixerRows = new Dictionary<string, MixerRow>();
         private readonly List<string> topKeys;    // in the order moved up: first item is the very top
         private readonly List<string> bottomKeys; // last item (first moved down) is the very bottom
-        private readonly HashSet<string> iconRequested = new HashSet<string>();
+        private readonly HashSet<string> iconLoading = new HashSet<string>();
+        private readonly Dictionary<string, int> iconAttempts = new Dictionary<string, int>();
         private readonly Dictionary<string, float> pendingSessionVolume = new Dictionary<string, float>();
         private readonly HashSet<string> sendingSession = new HashSet<string>();
         private bool refreshingMixer;
@@ -42,6 +43,7 @@ namespace XboxGameBarProject
         private bool updatingUi;
         private bool updatingCombos;
         private bool polling;
+        private bool snapshotting;
         private int pollCount;
 
         public AudioWidget()
@@ -58,10 +60,8 @@ namespace XboxGameBarProject
             bottomKeys = LoadKeys(BottomSetting) ?? new List<string>();
             pollTimer.Tick += async (s, e) =>
             {
-                await RefreshAsync();
                 pollCount++;
-                if (pollCount % MixerPollEvery == 0) await RefreshMixerAsync();
-                if (pollCount % DevicePollEvery == 0) await RefreshDevicesAsync();
+                await PollAsync(includeDevices: pollCount % DevicePollEvery == 0);
             };
             Loaded += (s, e) =>
             {
@@ -126,16 +126,33 @@ namespace XboxGameBarProject
             }
             if (pollTimer.IsEnabled) return;
 
-            pollCount = 0; // so the device list refreshes right away too
+            pollCount = 0;
             pollTimer.Start();
             if (AudioBridge.IsFaulted)
             {
                 await RecoverHelperAsync(); // left in a failed state while hidden: start fresh
                 return;
             }
-            await RefreshAsync();
-            await RefreshDevicesAsync();
-            await RefreshMixerAsync();
+            await PollAsync(includeDevices: true);
+        }
+
+        // One poll: volumes, the app list and (every few ticks) the device lists, in a single helper request.
+        private async Task PollAsync(bool includeDevices)
+        {
+            if (snapshotting) return; // a slow or restarting helper: don't stack requests
+            snapshotting = true;
+            try
+            {
+                var snapshot = await AudioBridge.GetSnapshotAsync(includeDevices);
+                ApplyAudio(snapshot.Speakers, snapshot.Microphone);
+                ApplyMixer(snapshot.Sessions);
+                if (snapshot.Input.HasValue) ApplyDevices(snapshot.Input.Value, InputCombo);
+                if (snapshot.Output.HasValue) ApplyDevices(snapshot.Output.Value, OutputCombo);
+            }
+            finally
+            {
+                snapshotting = false;
+            }
         }
 
         // ---- Recovering from a failed audio helper ----
@@ -153,9 +170,7 @@ namespace XboxGameBarProject
                 StatusText.Text = "Reconnecting audio helper...";
                 StatusText.Visibility = Visibility.Visible;
                 await AudioBridge.RecoverAsync();
-                await RefreshAsync();
-                await RefreshDevicesAsync();
-                await RefreshMixerAsync();
+                await PollAsync(includeDevices: true);
             }
             finally
             {
@@ -172,17 +187,22 @@ namespace XboxGameBarProject
             {
                 var speakers = await AudioBridge.GetAsync(AudioDevice.Speakers);
                 var mic = await AudioBridge.GetAsync(AudioDevice.Microphone);
-                ApplyState(speakers, SpeakerSlider, SpeakerValue, SpeakerIcon, null, SpeakerButton);
-                ApplyState(mic, MicSlider, MicValue, MicIcon, MicSlash, MicButton);
-
-                string error = speakers.Error ?? mic.Error;
-                StatusText.Text = error ?? string.Empty;
-                StatusText.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
+                ApplyAudio(speakers, mic);
             }
             finally
             {
                 polling = false;
             }
+        }
+
+        private void ApplyAudio(AudioState speakers, AudioState mic)
+        {
+            ApplyState(speakers, SpeakerSlider, SpeakerValue, SpeakerIcon, null, SpeakerButton);
+            ApplyState(mic, MicSlider, MicValue, MicIcon, MicSlash, MicButton);
+
+            string error = speakers.Error ?? mic.Error;
+            StatusText.Text = error ?? string.Empty;
+            StatusText.Visibility = error == null ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void ApplyState(AudioState state, Slider slider, TextBlock value, FontIcon icon, UIElement slash, Button button)
@@ -231,59 +251,7 @@ namespace XboxGameBarProject
             refreshingMixer = true;
             try
             {
-                var list = await AudioBridge.GetSessionsAsync();
-                if (!list.Ok) return;
-
-                var ordered = OrderSessions(list.Sessions);
-
-                var present = new HashSet<string>(ordered.Select(s => s.Key));
-                foreach (var gone in mixerRows.Keys.Where(k => !present.Contains(k)).ToList())
-                {
-                    MixerPanel.Children.Remove(mixerRows[gone]);
-                    mixerRows.Remove(gone);
-                    iconRequested.Remove(gone); // a returning app gets a new row, which needs its icon fetched again
-                }
-
-                foreach (var session in ordered)
-                {
-                    if (!mixerRows.TryGetValue(session.Key, out var row))
-                    {
-                        row = new MixerRow(session.Key);
-                        row.VolumeChanged += (r, v) => QueueSessionVolume(r.Key, v);
-                        row.MuteClicked += async r => { await AudioBridge.SetSessionMuteAsync(r.Key, !r.Muted); await RefreshMixerAsync(); };
-                        row.UnmuteAtRequested += async (r, v) =>
-                        {
-                            await AudioBridge.SetSessionMuteAsync(r.Key, false);
-                            await AudioBridge.SetSessionVolumeAsync(r.Key, v);
-                            await RefreshMixerAsync();
-                        };
-                        row.MoveUpClicked += async r => { MoveUp(r.Key); await RefreshMixerAsync(); };
-                        row.MoveDownClicked += async r => { MoveDown(r.Key); await RefreshMixerAsync(); };
-                        mixerRows[session.Key] = row;
-                        MixerPanel.Children.Add(row);
-                    }
-                    
-                    row.Update(session, movedUp: topKeys.Contains(session.Key), movedDown: bottomKeys.Contains(session.Key));
-                }
-
-                // Reorder only when nobody is mid-drag, so a slider never jumps out from under the pointer.
-                if (!mixerRows.Values.Any(r => r.IsDragging))
-                {
-                    for (int i = 0; i < ordered.Count; i++)
-                    {
-                        var row = mixerRows[ordered[i].Key];
-                        if (!ReferenceEquals(MixerPanel.Children[i], row))
-                        {
-                            MixerPanel.Children.Remove(row);
-                            MixerPanel.Children.Insert(i, row);
-                        }
-                    }
-                }
-
-                foreach (var row in mixerRows.Values.Where(r => !r.HasIcon).ToList())
-                {
-                    if (iconRequested.Add(row.Key)) _ = LoadIconAsync(row);
-                }
+                ApplyMixer(await AudioBridge.GetSessionsAsync());
             }
             finally
             {
@@ -291,18 +259,90 @@ namespace XboxGameBarProject
             }
         }
 
+        private void ApplyMixer(AudioSessionList list)
+        {
+            if (!list.Ok) return;
+
+            var ordered = OrderSessions(list.Sessions);
+
+            var present = new HashSet<string>(ordered.Select(s => s.Key));
+            foreach (var gone in mixerRows.Keys.Where(k => !present.Contains(k)).ToList())
+            {
+                MixerPanel.Children.Remove(mixerRows[gone]);
+                mixerRows.Remove(gone);
+                iconAttempts.Remove(gone); // a returning app gets a new row, which needs its icon fetched again
+            }
+
+            foreach (var session in ordered)
+            {
+                if (!mixerRows.TryGetValue(session.Key, out var row))
+                {
+                    row = new MixerRow(session.Key);
+                    row.VolumeChanged += (r, v) => QueueSessionVolume(r.Key, v);
+                    row.MuteClicked += async r => { await AudioBridge.SetSessionMuteAsync(r.Key, !r.Muted); await RefreshMixerAsync(); };
+                    row.UnmuteAtRequested += async (r, v) =>
+                    {
+                        await AudioBridge.SetSessionMuteAsync(r.Key, false);
+                        await AudioBridge.SetSessionVolumeAsync(r.Key, v);
+                        await RefreshMixerAsync();
+                    };
+                    row.MoveUpClicked += async r => { MoveUp(r.Key); await RefreshMixerAsync(); };
+                    row.MoveDownClicked += async r => { MoveDown(r.Key); await RefreshMixerAsync(); };
+                    mixerRows[session.Key] = row;
+                    MixerPanel.Children.Add(row);
+                }
+                
+                row.Update(session, movedUp: topKeys.Contains(session.Key), movedDown: bottomKeys.Contains(session.Key));
+            }
+
+            // Reorder only when nobody is mid-drag, so a slider never jumps out from under the pointer.
+            if (!mixerRows.Values.Any(r => r.IsDragging))
+            {
+                for (int i = 0; i < ordered.Count; i++)
+                {
+                    var row = mixerRows[ordered[i].Key];
+                    if (!ReferenceEquals(MixerPanel.Children[i], row))
+                    {
+                        MixerPanel.Children.Remove(row);
+                        MixerPanel.Children.Insert(i, row);
+                    }
+                }
+            }
+
+            foreach (var row in mixerRows.Values.Where(r => !r.HasIcon).ToList())
+            {
+                if (!MayHaveIcon(row.Key) || iconLoading.Contains(row.Key)) continue;
+                iconAttempts.TryGetValue(row.Key, out int attempts);
+                if (attempts >= MaxIconAttempts) continue;
+                iconAttempts[row.Key] = attempts + 1;
+                _ = LoadIconAsync(row);
+            }
+        }
+
+        // System Sounds, and apps whose program path the helper can't read ("pid:" keys), never have an icon.
+        private static bool MayHaveIcon(string key) => key != "system" && !key.StartsWith("pid:", StringComparison.Ordinal);
+
         private async Task LoadIconAsync(MixerRow row)
         {
-            var bytes = await AudioBridge.GetSessionIconAsync(row.Key);
-            if (bytes == null || bytes.Length == 0) { iconRequested.Remove(row.Key); return; } // try again on a later refresh
-
-            using (var stream = new InMemoryRandomAccessStream())
+            iconLoading.Add(row.Key);
+            try
             {
-                await stream.WriteAsync(bytes.AsBuffer());
-                stream.Seek(0);
-                var image = new BitmapImage();
-                await image.SetSourceAsync(stream);
-                row.SetIcon(image);
+                // A miss is retried on later polls (the helper may not know the program's path yet), up to MaxIconAttempts.
+                var bytes = await AudioBridge.GetSessionIconAsync(row.Key);
+                if (bytes == null || bytes.Length == 0) return;
+
+                using (var stream = new InMemoryRandomAccessStream())
+                {
+                    await stream.WriteAsync(bytes.AsBuffer());
+                    stream.Seek(0);
+                    var image = new BitmapImage();
+                    await image.SetSourceAsync(stream);
+                    row.SetIcon(image);
+                }
+            }
+            finally
+            {
+                iconLoading.Remove(row.Key);
             }
         }
 

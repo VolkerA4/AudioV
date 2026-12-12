@@ -73,9 +73,18 @@ microphone volume, the default input/output devices, and per-app volume.
   sets its width, so `Width`/`MinWidth`, `Popup.HorizontalOffset` and large negative margins have no
   visible effect.
 
+### Lighter polling (2026-12-12)
+- Each poll is now one `snapshot` request to the helper (speakers, mic, app list, and both device
+  lists every 4th poll) instead of three to five separate requests. Each part carries its own
+  ok/error, so one failing part doesn't blank the others.
+- Missing app icons are no longer requested on every poll: System Sounds and apps without a known
+  program path are skipped, and other apps get at most 3 attempts.
+- Helper endpoint errors are returned per call instead of through a shared `LastError` field, which
+  could mix up errors between overlapping requests.
+
 ## Open items
 
 - Installing on a second PC (needs testing with the new `Install.cmd`).
-- Review suggestions not yet done: stop re-requesting icons that don't exist; one snapshot request
-  per poll; push notifications from the helper instead of polling; minor helper thread-safety
-  cleanups; prune the saved mixer order; skip the extra request when toggling mute.
+- Review suggestions not yet done: push notifications from the helper instead of polling; the shared
+  "seen apps" set in `AudioSessions`; prune the saved mixer order; skip the extra request when
+  toggling mute.

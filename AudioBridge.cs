@@ -49,6 +49,17 @@ namespace XboxGameBarProject
         public string Error;
     }
 
+    // Everything one poll needs, fetched in a single round trip. Output/Input are only filled when
+    // devices were requested.
+    internal sealed class AudioSnapshot
+    {
+        public AudioState Speakers;
+        public AudioState Microphone;
+        public AudioSessionList Sessions;
+        public AudioDeviceList? Output;
+        public AudioDeviceList? Input;
+    }
+
     // Widget side of the AudioVHelper link: hosts the AppService the helper connects to, launches the
     // helper on demand, and turns requests into results.
     //
@@ -187,17 +198,63 @@ namespace XboxGameBarProject
         public static async Task<AudioSessionList> GetSessionsAsync()
         {
             var reply = await SendRawAsync("listSessions", AudioDevice.Speakers, null);
-            var list = new AudioSessionList { Sessions = new List<AudioSessionInfo>() };
+            return reply.Error != null
+                ? new AudioSessionList { Sessions = new List<AudioSessionInfo>(), Error = reply.Error }
+                : ParseSessions(reply.Message, "");
+        }
+
+        // Speakers, microphone and the app list (plus both device lists when asked) in one request.
+        public static async Task<AudioSnapshot> GetSnapshotAsync(bool includeDevices)
+        {
+            var reply = await SendRawAsync("snapshot", AudioDevice.Speakers, includeDevices);
             if (reply.Error != null)
             {
-                list.Error = reply.Error;
-                return list;
+                var failed = new AudioState { Error = reply.Error };
+                var noDevices = new AudioDeviceList { Devices = new List<AudioDeviceInfo>(), Error = reply.Error };
+                return new AudioSnapshot
+                {
+                    Speakers = failed,
+                    Microphone = failed,
+                    Sessions = new AudioSessionList { Sessions = new List<AudioSessionInfo>(), Error = reply.Error },
+                    Output = includeDevices ? noDevices : (AudioDeviceList?)null,
+                    Input = includeDevices ? noDevices : (AudioDeviceList?)null,
+                };
             }
 
-            var keys = (string[])reply.Message["keys"];
-            var names = (string[])reply.Message["names"];
-            var volumes = (float[])reply.Message["volumes"];
-            var muted = (bool[])reply.Message["muted"];
+            var msg = reply.Message;
+            return new AudioSnapshot
+            {
+                Speakers = ParseState(msg, "spk."),
+                Microphone = ParseState(msg, "mic."),
+                Sessions = ParseSessions(msg, "apps."),
+                Output = includeDevices ? ParseDevices(msg, "out.") : (AudioDeviceList?)null,
+                Input = includeDevices ? ParseDevices(msg, "in.") : (AudioDeviceList?)null,
+            };
+        }
+
+        // A snapshot part reports its own ok/error; null means the part is ok.
+        private static string PartError(ValueSet msg, string prefix)
+        {
+            if (msg.TryGetValue(prefix + "ok", out object ok) && (bool)ok) return null;
+            return msg.TryGetValue(prefix + "error", out object err) ? err as string ?? "Audio error" : "Audio error";
+        }
+
+        private static AudioState ParseState(ValueSet msg, string prefix)
+        {
+            string error = PartError(msg, prefix);
+            if (error != null) return new AudioState { Error = error };
+            return new AudioState { Ok = true, Volume = (float)msg[prefix + "volume"], Muted = (bool)msg[prefix + "muted"] };
+        }
+
+        private static AudioSessionList ParseSessions(ValueSet msg, string prefix)
+        {
+            var list = new AudioSessionList { Sessions = new List<AudioSessionInfo>() };
+            if (prefix.Length > 0 && (list.Error = PartError(msg, prefix)) != null) return list;
+
+            var keys = (string[])msg[prefix + "keys"];
+            var names = (string[])msg[prefix + "names"];
+            var volumes = (float[])msg[prefix + "volumes"];
+            var muted = (bool[])msg[prefix + "muted"];
             for (int i = 0; i < keys.Length; i++)
             {
                 list.Sessions.Add(new AudioSessionInfo { Key = keys[i], Name = names[i], Volume = volumes[i], Muted = muted[i] });
@@ -241,20 +298,23 @@ namespace XboxGameBarProject
 
         private static AudioDeviceList ParseDevices(Reply reply)
         {
-            var list = new AudioDeviceList { Devices = new List<AudioDeviceInfo>() };
-            if (reply.Error != null)
-            {
-                list.Error = reply.Error;
-                return list;
-            }
+            return reply.Error != null
+                ? new AudioDeviceList { Devices = new List<AudioDeviceInfo>(), Error = reply.Error }
+                : ParseDevices(reply.Message, "");
+        }
 
-            var ids = (string[])reply.Message["ids"];
-            var names = (string[])reply.Message["names"];
+        private static AudioDeviceList ParseDevices(ValueSet msg, string prefix)
+        {
+            var list = new AudioDeviceList { Devices = new List<AudioDeviceInfo>() };
+            if (prefix.Length > 0 && (list.Error = PartError(msg, prefix)) != null) return list;
+
+            var ids = (string[])msg[prefix + "ids"];
+            var names = (string[])msg[prefix + "names"];
             for (int i = 0; i < ids.Length; i++)
             {
                 list.Devices.Add(new AudioDeviceInfo { Id = ids[i], Name = names[i] });
             }
-            list.DefaultId = (string)reply.Message["defaultId"];
+            list.DefaultId = (string)msg[prefix + "defaultId"];
             list.Ok = true;
             return list;
         }
