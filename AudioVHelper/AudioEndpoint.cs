@@ -37,13 +37,13 @@ namespace XboxGameBarProject
 
         public bool TrySetVolume(float volume)
         {
-            var ctx = Guid.Empty;
+            var ctx = CoreAudio.OwnChange;
             return Run(ep => ep.SetMasterVolumeLevelScalar(Math.Max(0f, Math.Min(1f, volume)), ref ctx), out _);
         }
 
         public bool TrySetMute(bool mute)
         {
-            var ctx = Guid.Empty;
+            var ctx = CoreAudio.OwnChange;
             return Run(ep => ep.SetMute(mute, ref ctx), out _);
         }
 
@@ -196,10 +196,16 @@ namespace XboxGameBarProject
         public const int EMultimedia = 1;
         public const int ClsctxAll = 23;
         public const int DeviceStateActive = 1;
+        public const int ERender = 0;
+        public const int ECapture = 1;
+
+        // Passed with every change this helper makes, so the watcher can tell our own changes (which the
+        // widget already knows about) from changes made elsewhere.
+        public static readonly Guid OwnChange = new Guid("3D6A1E52-5C1B-4B8E-9E1F-6A0D2C7B9A41");
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    internal struct PropertyKey
+    public struct PropertyKey
     {
         public Guid fmtid;
         public uint pid;
@@ -223,8 +229,8 @@ namespace XboxGameBarProject
         void EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
         void GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
         void GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
-        void RegisterEndpointNotificationClient(IntPtr client);
-        void UnregisterEndpointNotificationClient(IntPtr client);
+        void RegisterEndpointNotificationCallback(IMMNotificationClient client);
+        void UnregisterEndpointNotificationCallback(IMMNotificationClient client);
     }
 
     [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -256,8 +262,8 @@ namespace XboxGameBarProject
     [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     internal interface IAudioEndpointVolume
     {
-        void RegisterControlChangeNotify(IntPtr notify);
-        void UnregisterControlChangeNotify(IntPtr notify);
+        void RegisterControlChangeNotify(IAudioEndpointVolumeCallback notify);
+        void UnregisterControlChangeNotify(IAudioEndpointVolumeCallback notify);
         void GetChannelCount(out uint count);
         void SetMasterVolumeLevel(float levelDb, ref Guid eventContext);
         void SetMasterVolumeLevelScalar(float level, ref Guid eventContext);

@@ -81,14 +81,14 @@ namespace XboxGameBarProject
 
         public static bool TrySetVolume(string key, float volume, out string error)
         {
-            var ctx = Guid.Empty;
+            var ctx = CoreAudio.OwnChange;
             float clamped = Math.Max(0f, Math.Min(1f, volume));
             return Enumerate((k, n, e, vol) => { if (k == key) vol.SetMasterVolume(clamped, ref ctx); }, out error);
         }
 
         public static bool TrySetMute(string key, bool mute, out string error)
         {
-            var ctx = Guid.Empty;
+            var ctx = CoreAudio.OwnChange;
             return Enumerate((k, n, e, vol) => { if (k == key) vol.SetMute(mute, ref ctx); }, out error);
         }
 
@@ -259,8 +259,8 @@ namespace XboxGameBarProject
         [PreserveSig] int GetAudioSessionControl();
         [PreserveSig] int GetSimpleAudioVolume();
         void GetSessionEnumerator(out IAudioSessionEnumerator sessionEnum);
-        [PreserveSig] int RegisterSessionNotification();
-        [PreserveSig] int UnregisterSessionNotification();
+        void RegisterSessionNotification(IAudioSessionNotification notification);
+        void UnregisterSessionNotification(IAudioSessionNotification notification);
         [PreserveSig] int RegisterDuckNotification();
         [PreserveSig] int UnregisterDuckNotification();
     }
@@ -283,8 +283,8 @@ namespace XboxGameBarProject
         [PreserveSig] int SetIconPath();
         [PreserveSig] int GetGroupingParam();
         [PreserveSig] int SetGroupingParam();
-        [PreserveSig] int RegisterAudioSessionNotification();
-        [PreserveSig] int UnregisterAudioSessionNotification();
+        void RegisterAudioSessionNotification(IAudioSessionEvents events);
+        void UnregisterAudioSessionNotification(IAudioSessionEvents events);
         [PreserveSig] int GetSessionIdentifier();
         [PreserveSig] int GetSessionInstanceIdentifier();
         void GetProcessId(out uint processId);

@@ -24,8 +24,10 @@ namespace XboxGameBarProject
         private readonly HashSet<Slider> hovered = new HashSet<Slider>();
         private readonly Dictionary<AudioDevice, float> pendingVolume = new Dictionary<AudioDevice, float>();
         private readonly HashSet<AudioDevice> sendingVolume = new HashSet<AudioDevice>();
-        private const int PollIntervalMs = 500; // how often slider values are refreshed from the system
-        private const int DevicePollEvery = 4;  // device lists change rarely: include them every ~2s
+        // The helper pushes a ping whenever audio changes anywhere in Windows, so polling is only a safety
+        // net (for example if a notification is ever missed).
+        private const int PollIntervalMs = 5000;
+        private const int DevicePollEvery = 1;  // at this interval the device lists are cheap to include every time
         private const int MaxIconAttempts = 3;  // an app whose icon can't be read falls back to the speaker tile
         // Apps moved up / down, in the order they were moved. Everything else (including new apps) sits in between.
         private const string TopSetting = "MixerMovedUp";
@@ -44,6 +46,8 @@ namespace XboxGameBarProject
         private bool updatingCombos;
         private bool polling;
         private bool snapshotting;
+        private bool pollQueued;
+        private bool pollQueuedDevices;
         private int pollCount;
 
         public AudioWidget()
@@ -67,12 +71,14 @@ namespace XboxGameBarProject
             {
                 pageLoaded = true;
                 Window.Current.VisibilityChanged += Window_VisibilityChanged;
+                AudioBridge.Changed += Bridge_Changed;
                 UpdatePolling();
             };
             Unloaded += (s, e) =>
             {
                 pageLoaded = false;
                 Window.Current.VisibilityChanged -= Window_VisibilityChanged;
+                AudioBridge.Changed -= Bridge_Changed;
                 UpdatePolling();
             };
             // Safety net: if the pointer reaches the widget it is plainly visible, so make sure it is updating.
@@ -136,18 +142,42 @@ namespace XboxGameBarProject
             await PollAsync(includeDevices: true);
         }
 
-        // One poll: volumes, the app list and (every few ticks) the device lists, in a single helper request.
+        // Something changed outside the widget (volume keys, the Windows mixer, a device plugged in...).
+        private async void Bridge_Changed(bool devices)
+        {
+            // Raised off the UI thread.
+            await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
+            {
+                if (!pollTimer.IsEnabled) return; // hidden: it refreshes fully when shown again
+                await PollAsync(devices);
+            });
+        }
+
+        // One poll: volumes, the app list and (when asked) the device lists, in a single helper request.
+        // A poll asked for while one is running is queued and runs right after, so no change is missed.
         private async Task PollAsync(bool includeDevices)
         {
-            if (snapshotting) return; // a slow or restarting helper: don't stack requests
+            if (snapshotting)
+            {
+                pollQueued = true;
+                pollQueuedDevices |= includeDevices;
+                return;
+            }
             snapshotting = true;
             try
             {
-                var snapshot = await AudioBridge.GetSnapshotAsync(includeDevices);
-                ApplyAudio(snapshot.Speakers, snapshot.Microphone);
-                ApplyMixer(snapshot.Sessions);
-                if (snapshot.Input.HasValue) ApplyDevices(snapshot.Input.Value, InputCombo);
-                if (snapshot.Output.HasValue) ApplyDevices(snapshot.Output.Value, OutputCombo);
+                do
+                {
+                    pollQueued = false;
+                    pollQueuedDevices = false;
+                    var snapshot = await AudioBridge.GetSnapshotAsync(includeDevices);
+                    ApplyAudio(snapshot.Speakers, snapshot.Microphone);
+                    ApplyMixer(snapshot.Sessions);
+                    if (snapshot.Input.HasValue) ApplyDevices(snapshot.Input.Value, InputCombo);
+                    if (snapshot.Output.HasValue) ApplyDevices(snapshot.Output.Value, OutputCombo);
+                    includeDevices = pollQueuedDevices;
+                }
+                while (pollQueued);
             }
             finally
             {

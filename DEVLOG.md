@@ -82,9 +82,22 @@ microphone volume, the default input/output devices, and per-app volume.
 - Helper endpoint errors are returned per call instead of through a shared `LastError` field, which
   could mix up errors between overlapping requests.
 
+### Change notifications instead of polling (2026-12-12)
+- New `AudioVHelper/AudioWatcher.cs` subscribes to Windows audio notifications: default speaker and
+  mic volume/mute, device added/removed/default changed, new audio sessions, and per-session
+  volume/mute/state. On any change the helper sends the widget a `changed` ping (coalesced over
+  30 ms, flagged when devices changed) and the widget refreshes with one snapshot.
+- Changes the helper makes itself are tagged with `CoreAudio.OwnChange` and ignored, so dragging a
+  slider doesn't trigger refreshes.
+- Polling is now a 5 s safety net. Pings are ignored while the widget is hidden.
+- Measured with Game Bar open: external mic change, volume key and a new app's sound all showed in
+  the widget within 0.4-0.7 s; idle CPU for widget + helper dropped from 0.27 to 0.06 CPU-seconds
+  per 20 s.
+
 ## Open items
 
 - Installing on a second PC (needs testing with the new `Install.cmd`).
-- Review suggestions not yet done: push notifications from the helper instead of polling; the shared
-  "seen apps" set in `AudioSessions`; prune the saved mixer order; skip the extra request when
-  toggling mute.
+- Not yet tested with notifications: another app changing a per-app volume, unplugging a device,
+  changing the default device from Windows settings.
+- Review suggestions not yet done: the shared "seen apps" set in `AudioSessions`; prune the saved
+  mixer order; skip the extra request when toggling mute.

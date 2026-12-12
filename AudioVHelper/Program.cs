@@ -15,8 +15,12 @@ namespace AudioVHelper
     {
         private const string ServiceName = "AudioVService";
         private const int ConnectAttempts = 5;
+        private const int ChangeDelayMs = 30; // one change often fires several notifications: send one ping
         private static readonly ManualResetEvent Done = new ManualResetEvent(false);
         private static AppServiceConnection live; // keeps the open connection referenced for the helper's lifetime
+        private static readonly object PingLock = new object();
+        private static Timer pingTimer;
+        private static bool pingDevices;
 
         [MTAThread]
         private static void Main()
@@ -71,6 +75,7 @@ namespace AudioVHelper
                     if (status == AppServiceConnectionStatus.Success)
                     {
                         live = connection;
+                        StartWatching();
                         return;
                     }
 
@@ -84,6 +89,49 @@ namespace AudioVHelper
                 // Fall through and exit; the widget will start a new helper when it next needs one.
             }
             Done.Set();
+        }
+
+        // ---- Pushing changes to the widget ----
+        // Audio changes made anywhere in Windows send the widget a "changed" ping, so it refreshes at once
+        // instead of waiting for its next poll. Pings are coalesced: a burst of notifications sends one.
+
+        private static void StartWatching()
+        {
+            pingTimer = new Timer(_ => SendPing());
+            AudioWatcher.Changed += devices =>
+            {
+                lock (PingLock)
+                {
+                    pingDevices |= devices;
+                    pingTimer.Change(ChangeDelayMs, Timeout.Infinite);
+                }
+            };
+            try
+            {
+                AudioWatcher.Start();
+            }
+            catch
+            {
+                // Without notifications the widget still polls, just less promptly.
+            }
+        }
+
+        private static async void SendPing()
+        {
+            bool devices;
+            lock (PingLock)
+            {
+                devices = pingDevices;
+                pingDevices = false;
+            }
+            try
+            {
+                await live.SendMessageAsync(new ValueSet { ["op"] = "changed", ["devices"] = devices });
+            }
+            catch
+            {
+                // The widget is going away; its next request (if any) starts a fresh helper.
+            }
         }
 
         private static async void OnRequestReceived(AppServiceConnection sender, AppServiceRequestReceivedEventArgs args)

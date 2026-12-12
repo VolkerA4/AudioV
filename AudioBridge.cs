@@ -83,10 +83,15 @@ namespace XboxGameBarProject
         // forces a fresh helper (see RecoverAsync).
         public static bool IsFaulted { get; private set; }
 
+        // Raised (on a background thread) when the helper reports an audio change made anywhere in
+        // Windows. The argument is true when device lists or defaults may have changed too.
+        public static event Action<bool> Changed;
+
         public static void OnAppServiceActivated(AppServiceTriggerDetails details, BackgroundTaskDeferral deferral)
         {
             var conn = details.AppServiceConnection;
             conn.ServiceClosed += (s, e) => OnConnectionClosed(conn);
+            conn.RequestReceived += OnHelperMessage;
 
             AppServiceConnection oldConn;
             BackgroundTaskDeferral oldDeferral;
@@ -99,6 +104,30 @@ namespace XboxGameBarProject
             }
             Discard(oldConn, oldDeferral); // a newer helper replaces any older one
             ready.TrySetResult(true);
+        }
+
+        // The helper pushes a "changed" ping whenever the audio state changes outside the widget.
+        private static async void OnHelperMessage(AppServiceConnection sender, AppServiceRequestReceivedEventArgs args)
+        {
+            var deferral = args.GetDeferral();
+            try
+            {
+                var msg = args.Request.Message;
+                if (msg.TryGetValue("op", out object op) && (op as string) == "changed")
+                {
+                    bool devices = msg.TryGetValue("devices", out object d) && d is bool b && b;
+                    Changed?.Invoke(devices);
+                }
+                await args.Request.SendResponseAsync(new ValueSet());
+            }
+            catch
+            {
+                // The helper went away mid-message; nothing to answer.
+            }
+            finally
+            {
+                deferral.Complete();
+            }
         }
 
         // Called when a connection closes, and when Windows cancels the background task that hosts it.
