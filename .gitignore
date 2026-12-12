@@ -17,3 +17,6 @@ signing/password.txt
 .idea/
 *.user
 *.suo
+
+# Certification kit reports
+wack/
