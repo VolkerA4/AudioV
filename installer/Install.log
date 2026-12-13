@@ -1,0 +1,28 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261213144849
+Username: DESKTOP-J47N0OK\runni
+RunAs User: DESKTOP-J47N0OK\runni
+Configuration Name: 
+Machine: DESKTOP-J47N0OK (Microsoft Windows NT 10.0.26200.0)
+Host Application: C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Users\runni\Documents\Unreal Projects\AudioV\installer\Install.ps1
+Process ID: 15112
+PSVersion: 5.1.26100.9168
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.9168
+BuildVersion: 10.0.26100.9168
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+Audio V installer
+  Running as: DESKTOP-J47N0OK\runni   Administrator: True   Windows build: 26200   64-bit OS: True
+
+Installation failed: AudioV_*.msix or AudioV.cer is missing from C:\Users\runni\Documents\Unreal Projects\AudioV\installer. Extract the whole zip first (do not run the script from inside the zip).
+Details were saved to: C:\Users\runni\Documents\Unreal Projects\AudioV\installer\Install.log
+See README.txt for troubleshooting, and send me this window or Install.log.
+**********************
+Windows PowerShell transcript end
+End time: 20261213144849
+**********************
