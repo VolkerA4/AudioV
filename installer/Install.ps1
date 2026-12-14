@@ -51,13 +51,38 @@ try {
     if (-not $DryRun) { Import-Certificate -FilePath $cert -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null }
 
     Write-Host 'Step 2/3: collecting runtime dependencies...'
-    $dependencies = @(Get-ChildItem (Join-Path $here 'Dependencies') -Filter '*.appx' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-    Write-Host "  $($dependencies.Count) dependency package(s) found"
+    # Only pass dependencies this PC doesn't already have. Updating a runtime that is already installed
+    # means closing every app using it, and some of those (Gaming Services) restart themselves at once.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    function Read-Identity($path) {
+        $zip = [IO.Compression.ZipFile]::OpenRead($path)
+        try {
+            $reader = New-Object IO.StreamReader($zip.GetEntry('AppxManifest.xml').Open())
+            ([xml]$reader.ReadToEnd()).Package.Identity
+        } finally { $zip.Dispose() }
+    }
+    $dependencies = @()
+    foreach ($file in Get-ChildItem (Join-Path $here 'Dependencies') -Filter '*.appx' -ErrorAction SilentlyContinue) {
+        $id = Read-Identity $file.FullName
+        $have = Get-AppxPackage -Name $id.Name -PackageTypeFilter Framework -ErrorAction SilentlyContinue |
+            Where-Object { "$($_.Architecture)" -eq $id.ProcessorArchitecture -and [version]$_.Version -ge [version]$id.Version }
+        if ($have) { Write-Host "  $($id.Name): already installed ($(@($have)[0].Version))" }
+        else { Write-Host "  $($id.Name): will install $($id.Version)"; $dependencies += $file.FullName }
+    }
 
     Write-Host 'Step 3/3: installing Audio V...'
     if (-not $DryRun) {
-        if ($dependencies.Count -gt 0) { Add-AppxPackage -Path $package.FullName -DependencyPath $dependencies }
-        else { Add-AppxPackage -Path $package.FullName }
+        $arguments = @{ Path = $package.FullName }
+        if ($dependencies.Count -gt 0) { $arguments.DependencyPath = $dependencies }
+        try { Add-AppxPackage @arguments }
+        catch {
+            # 0x80073D02: something using a runtime being updated is still running. Let Windows close it
+            # for the moment of the install; it restarts by itself afterwards.
+            if ($_.Exception.HResult -ne -2147009790 -and "$($_.Exception.Message)" -notmatch '80073D02') { throw }
+            Write-Host '  Some running apps (for example Gaming Services) use a runtime being updated.' -ForegroundColor Yellow
+            Write-Host '  Retrying and letting Windows close them briefly...' -ForegroundColor Yellow
+            Add-AppxPackage @arguments -ForceApplicationShutdown
+        }
 
         $installed = Get-AppxPackage -Name 'XboxGameBarProject.AudioV'
         if (-not $installed) { throw 'The install command finished, but Windows does not list Audio V as installed.' }
