@@ -80,12 +80,12 @@
             <ComboBox x:Name="InputCombo" Grid.Row="5" Margin="0,8,0,0" HorizontalAlignment="Stretch"
                       MinHeight="32" CornerRadius="6" Background="Transparent" BorderThickness="1"
                       BorderBrush="{ThemeResource SystemControlForegroundBaseMediumLowBrush}"
-                      DisplayMemberPath="Name" IsEnabled="False"
+                      ItemTemplate="{StaticResource DeviceItemTemplate}" IsEnabled="False"
                       SelectionChanged="InputCombo_SelectionChanged"/>
             <ComboBox x:Name="OutputCombo" Grid.Row="4" Margin="0,16,0,0" HorizontalAlignment="Stretch"
                       MinHeight="32" CornerRadius="6" Background="Transparent" BorderThickness="1"
                       BorderBrush="{ThemeResource SystemControlForegroundBaseMediumLowBrush}"
-                      DisplayMemberPath="Name" IsEnabled="False"
+                      ItemTemplate="{StaticResource DeviceItemTemplate}" IsEnabled="False"
                       SelectionChanged="OutputCombo_SelectionChanged"/>
 
 
